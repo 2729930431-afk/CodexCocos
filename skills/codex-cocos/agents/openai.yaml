@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Cocos"
+  short_description: "Control Cocos Creator safely through MCP."
+  default_prompt: "Use $codex-cocos to diagnose and control my Cocos Creator project through MCP."

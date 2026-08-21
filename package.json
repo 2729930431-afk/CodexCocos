@@ -1,0 +1,13 @@
+{
+  "name": "codex-cocos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Codex-side Cocos Creator MCP adapter.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

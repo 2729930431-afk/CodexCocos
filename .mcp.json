@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "codex-cocos": {
+      "cwd": ".",
+      "command": "node",
+      "args": [
+        ".\\scripts\\mcp-server.js"
+      ],
+      "note": "Codex-side adapter for the loopback Cocos Creator MCP extension."
+    }
+  }
+}

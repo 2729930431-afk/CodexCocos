@@ -1,0 +1,44 @@
+{
+  "name": "codex-cocos",
+  "version": "0.1.0+codex.20260821182742",
+  "description": "Codex-side Cocos Creator automation through a guarded local MCP adapter.",
+  "author": {
+    "name": "2729930431-afk",
+    "url": "https://github.com/2729930431-afk"
+  },
+  "repository": "https://github.com/2729930431-afk/CodexCocos",
+  "license": "MIT",
+  "keywords": [
+    "cocos-creator",
+    "mcp",
+    "automation",
+    "codex"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex Cocos",
+    "shortDescription": "Control Cocos Creator safely through MCP.",
+    "longDescription": "Codex Cocos provides diagnostics, Cocos extension installation, live tool discovery, guarded dynamic tool calls, and post-change validation through the local Cocos Creator MCP extension.",
+    "developerName": "2729930431-afk",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Cocos Creator diagnostics",
+      "Global or project extension installation",
+      "Live MCP tool discovery",
+      "Guarded dynamic tool calls",
+      "Serialized Cocos UI authoring",
+      "Scene hierarchy authoring",
+      "Prefab creation and validation",
+      "Post-change validation"
+    ],
+    "defaultPrompt": [
+      "Use $codex-cocos to diagnose my Cocos Creator MCP connection.",
+      "Use $codex-cocos to list the live Cocos tools before changing my scene.",
+      "Use $cocos-ui to create serialized UI in my Cocos Creator scene.",
+      "Use $cocos-scene to edit my Cocos Creator scene hierarchy.",
+      "Use $cocos-prefab to create and validate a Cocos Creator prefab.",
+      "Use $codex-cocos to validate Cocos Creator after my changes."
+    ]
+  },
+  "mcpServers": "./.mcp.json"
+}
