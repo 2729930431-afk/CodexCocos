@@ -9,10 +9,18 @@ CodexCocos keeps a Codex-side MCP adapter available even when Cocos Creator is c
 
 ## First steps
 
-1. Run `codex_cocos_doctor` with the active Cocos Creator `projectRoot`.
+1. Run `codex_cocos_doctor` with the active Cocos Creator `projectRoot`. It checks GitHub Releases automatically unless `checkUpdates:false` is passed.
 2. If the extension is absent and the user intends to install it, call `codex_cocos_install_extension` with the `cocos-mcp-server` checkout, `projectRoot`, and `allowWrite:true`.
 3. Ask the user to open a Cocos Creator project and enable the extension if the endpoint remains unavailable.
 4. Run `codex_cocos_tools` before using `codex_cocos_call`; use the exact live tool name and schema.
+
+## Updates
+
+Use `codex_cocos_check_updates` for an explicit refresh of the CodexCocos and CocosMCP release status. Update checks are read-only and cached in the adapter process for six hours unless `force:true` is used.
+
+`codex_cocos_update_extension` downloads the latest `cocos-mcp-server.tgz` GitHub Release asset, requires a valid SHA-256 digest, keeps the existing copied extension as a project-local backup, and requires `allowWrite:true`. Do not use it on a linked extension; update the linked source checkout instead.
+
+After an extension update, reload the extension or restart Cocos Creator before validation. If the new extension fails, call `codex_cocos_rollback_extension` with `allowWrite:true`, reload Creator again, and validate. A CodexCocos plugin update cannot replace the adapter that is already running; reinstall the plugin and start a new Codex task.
 
 Creator 3.8 projects should use a project extension at `<projectRoot>/extensions/cocos-mcp-server`. Keep one shared source checkout and create a project-level directory link for each project. The source directory itself must be named exactly `cocos-mcp-server`; do not rely on the legacy global extension directory.
 

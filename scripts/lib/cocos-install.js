@@ -114,6 +114,76 @@ function installExtension(options = {}) {
   return { changed: true, mode, source, dependencies, ...inspectExtension(options.projectRoot) };
 }
 
+function backupRoot(projectRoot) {
+  return path.join(path.resolve(projectRoot), ".codex-cocos", "backups");
+}
+
+function listExtensionBackups(projectRoot) {
+  const root = backupRoot(projectRoot);
+  if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith(`${EXTENSION_NAME}-`))
+    .map((entry) => {
+      const backupPath = path.join(root, entry.name);
+      let packageVersion;
+      try { packageVersion = readJson(path.join(backupPath, "package.json")).version; } catch {}
+      return { backupPath, name: entry.name, packageVersion, modifiedAt: fs.statSync(backupPath).mtime.toISOString() };
+    })
+    .sort((left, right) => right.name.localeCompare(left.name));
+}
+
+function replaceExtension(options = {}) {
+  const source = validateSource(options.sourcePath);
+  const target = extensionPath(options.projectRoot);
+  const existing = inspectExtension(options.projectRoot);
+  if (existing.exists && existing.linked) throw new Error("Cannot replace a linked extension. Update its source checkout or reinstall it in copy mode first.");
+  const staging = path.join(extensionRoot(options.projectRoot), `.${EXTENSION_NAME}-update-${process.pid}-${Date.now()}`);
+  const backup = path.join(backupRoot(options.projectRoot), `${EXTENSION_NAME}-${new Date().toISOString().replace(/[:.]/g, "-")}-v${existing.packageVersion || "unknown"}`);
+  fs.mkdirSync(path.dirname(staging), { recursive: true });
+  fs.cpSync(source.sourcePath, staging, { recursive: true, filter: (entry) => path.basename(entry) !== ".git" });
+  const stagedPackage = readJson(path.join(staging, "package.json"));
+  if (stagedPackage.name !== EXTENSION_NAME) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw new Error(`Staged update package must be '${EXTENSION_NAME}'.`);
+  }
+  let backedUp = false;
+  try {
+    if (existing.exists) {
+      fs.mkdirSync(path.dirname(backup), { recursive: true });
+      fs.renameSync(target, backup);
+      backedUp = true;
+    }
+    fs.renameSync(staging, target);
+    return { changed: true, previousVersion: existing.packageVersion || null, backupPath: backedUp ? backup : null, ...inspectExtension(options.projectRoot) };
+  } catch (error) {
+    if (fs.existsSync(staging)) fs.rmSync(staging, { recursive: true, force: true });
+    if (backedUp && !fs.existsSync(target) && fs.existsSync(backup)) fs.renameSync(backup, target);
+    throw error;
+  }
+}
+
+function rollbackExtension(options = {}) {
+  const backups = listExtensionBackups(options.projectRoot);
+  const selected = options.backupPath
+    ? backups.find((item) => path.resolve(item.backupPath).toLowerCase() === path.resolve(options.backupPath).toLowerCase())
+    : backups[0];
+  if (!selected) throw new Error("No Cocos MCP extension backup is available for rollback.");
+  const target = extensionPath(options.projectRoot);
+  const existing = inspectExtension(options.projectRoot);
+  if (existing.exists && existing.linked) throw new Error("Cannot roll back over a linked extension.");
+  const displaced = existing.exists
+    ? path.join(backupRoot(options.projectRoot), `${EXTENSION_NAME}-${new Date().toISOString().replace(/[:.]/g, "-")}-rollback-v${existing.packageVersion || "unknown"}`)
+    : null;
+  try {
+    if (existing.exists) fs.renameSync(target, displaced);
+    fs.renameSync(selected.backupPath, target);
+    return { changed: true, rolledBackFrom: existing.packageVersion || null, displacedBackupPath: displaced, ...inspectExtension(options.projectRoot) };
+  } catch (error) {
+    if (!fs.existsSync(target) && displaced && fs.existsSync(displaced)) fs.renameSync(displaced, target);
+    throw error;
+  }
+}
+
 module.exports = {
   EXTENSION_NAME,
   extensionPath,
@@ -122,5 +192,8 @@ module.exports = {
   findSource,
   inspectExtension,
   installExtension,
+  listExtensionBackups,
+  replaceExtension,
+  rollbackExtension,
   validateSource,
 };

@@ -1,6 +1,6 @@
 {
   "name": "codex-cocos",
-  "version": "0.1.0+codex.20260821182742",
+  "version": "0.2.0+codex.20260824024703",
   "description": "Codex-side Cocos Creator automation through a guarded local MCP adapter.",
   "author": {
     "name": "2729930431-afk",
@@ -23,6 +23,8 @@
     "category": "Developer Tools",
     "capabilities": [
       "Cocos Creator diagnostics",
+      "Automatic GitHub release checks",
+      "Verified extension updates and rollback",
       "Global or project extension installation",
       "Live MCP tool discovery",
       "Guarded dynamic tool calls",
@@ -33,6 +35,7 @@
     ],
     "defaultPrompt": [
       "Use $codex-cocos to diagnose my Cocos Creator MCP connection.",
+      "Use $codex-cocos to check for CodexCocos and CocosMCP updates.",
       "Use $codex-cocos to list the live Cocos tools before changing my scene.",
       "Use $cocos-ui to create serialized UI in my Cocos Creator scene.",
       "Use $cocos-scene to edit my Cocos Creator scene hierarchy.",

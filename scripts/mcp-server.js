@@ -5,10 +5,18 @@ const path = require("path");
 const readline = require("readline");
 const { execFileSync } = require("child_process");
 const { callTool: callCocosTool, getHealth, listTools } = require("./lib/cocos-http-client");
-const { findCocosEditors, findSource, inspectExtension, installExtension } = require("./lib/cocos-install");
+const { findCocosEditors, findSource, inspectExtension, installExtension, replaceExtension, rollbackExtension } = require("./lib/cocos-install");
+const { DEFAULT_ASSETS, checkForUpdatesCached, compareVersions, stageReleaseAsset } = require("./lib/github-updates");
 
 const pluginRoot = path.resolve(__dirname, "..");
-const serverVersion = "0.1.0";
+const pluginManifestPath = path.join(pluginRoot, ".codex-plugin", "plugin.json");
+
+function pluginVersion() {
+  try { return JSON.parse(fs.readFileSync(pluginManifestPath, "utf8")).version || "0.0.0"; }
+  catch { return "0.0.0"; }
+}
+
+const serverVersion = pluginVersion();
 
 const connectionProperties = {
   baseUrl: { type: "string", description: "Cocos MCP base URL. Default http://127.0.0.1:3000." },
@@ -26,7 +34,22 @@ const tools = [
       properties: {
         projectRoot: { type: "string", description: "Cocos Creator project root. Required to verify the project extension." },
         sourcePath: { type: "string", description: "Optional CocosMCP source checkout." },
+        checkUpdates: { type: "boolean", description: "Check GitHub Releases for plugin and extension updates. Default true." },
+        forceUpdateCheck: { type: "boolean", description: "Ignore the in-process six-hour update-check cache." },
         ...connectionProperties,
+      },
+    },
+  },
+  {
+    name: "codex_cocos_check_updates",
+    description: "Check the official CodexCocos and CocosMCP GitHub Releases for newer verified packages.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectRoot: { type: "string", description: "Optional Cocos project root used to detect the installed extension version." },
+        sourcePath: { type: "string", description: "Optional CocosMCP source checkout used when no installed extension is available." },
+        force: { type: "boolean", description: "Ignore the in-process six-hour update-check cache." },
+        updateTimeoutSeconds: { type: "number", description: "GitHub request timeout. Default 10 seconds." },
       },
     },
   },
@@ -49,6 +72,33 @@ const tools = [
     name: "codex_cocos_tools",
     description: "Return the live Cocos Creator MCP tool names, descriptions, and input schemas.",
     inputSchema: { type: "object", properties: { ...connectionProperties } },
+  },
+  {
+    name: "codex_cocos_update_extension",
+    description: "Download the latest verified CocosMCP release, back up the project extension, and replace it. Creator reload is still required.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectRoot: { type: "string", description: "Cocos Creator project root receiving the extension update." },
+        force: { type: "boolean", description: "Reinstall the latest release even when it is not newer." },
+        updateTimeoutSeconds: { type: "number", description: "GitHub download timeout. Default 30 seconds." },
+        allowWrite: { type: "boolean", description: "Required because this replaces project extension files." },
+      },
+      required: ["projectRoot", "allowWrite"],
+    },
+  },
+  {
+    name: "codex_cocos_rollback_extension",
+    description: "Restore the newest retained CocosMCP extension backup for a project.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectRoot: { type: "string", description: "Cocos Creator project root whose extension should be rolled back." },
+        backupPath: { type: "string", description: "Optional exact backup path returned by an earlier update." },
+        allowWrite: { type: "boolean", description: "Required because this replaces project extension files." },
+      },
+      required: ["projectRoot", "allowWrite"],
+    },
   },
   {
     name: "codex_cocos_call",
@@ -158,6 +208,57 @@ function gitSummary(repoPath) {
   return { branch: run(["branch", "--show-current"]), head: run(["rev-parse", "HEAD"]), remotes: run(["remote", "-v"]).split(/\r?\n/).filter(Boolean), dirty: Boolean(run(["status", "--short"])) };
 }
 
+function detectedExtensionVersion(args = {}) {
+  if (args.projectRoot) {
+    const installed = inspectExtension(args.projectRoot);
+    if (installed.exists && installed.packageVersion) return installed.packageVersion;
+  }
+  const source = findSource(args);
+  return source && source.packageVersion || null;
+}
+
+async function runUpdateCheck(args = {}) {
+  return checkForUpdatesCached({
+    pluginVersion: pluginVersion(),
+    extensionVersion: detectedExtensionVersion(args),
+    force: args.force === true || args.forceUpdateCheck === true,
+    timeoutSeconds: Number(args.updateTimeoutSeconds || 10),
+  });
+}
+
+async function updateExtensionFromLatestRelease(args = {}) {
+  const installed = inspectExtension(args.projectRoot);
+  if (!installed.exists) throw new Error("The project Cocos MCP extension is not installed. Use codex_cocos_install_extension first.");
+  const updates = await checkForUpdatesCached({
+    pluginVersion: pluginVersion(),
+    extensionVersion: installed.packageVersion,
+    force: true,
+    timeoutSeconds: Number(args.updateTimeoutSeconds || 30),
+  });
+  const component = updates.components.find((item) => item.component === "extension");
+  const release = updates.releases.extension;
+  if (!component || component.error || !release) throw new Error(component && component.error || "No CocosMCP release is available.");
+  if (!component.asset) throw new Error(`Latest CocosMCP release is missing '${DEFAULT_ASSETS.extension}'.`);
+  if (!args.force && installed.packageVersion && compareVersions(component.latestVersion, installed.packageVersion) <= 0) {
+    return { changed: false, message: "The installed CocosMCP extension is already current.", installed, update: component };
+  }
+  const staged = await stageReleaseAsset(release, DEFAULT_ASSETS.extension, "cocos-mcp-server", {
+    timeoutSeconds: Number(args.updateTimeoutSeconds || 30),
+  });
+  try {
+    const result = replaceExtension({ sourcePath: staged.sourcePath, projectRoot: args.projectRoot });
+    return {
+      ...result,
+      update: component,
+      verifiedSha256: staged.download.sha256,
+      reloadRequired: true,
+      instruction: "Reload the cocos-mcp-server extension or restart Cocos Creator, then run codex_cocos_validate.",
+    };
+  } finally {
+    fs.rmSync(staged.temporaryRoot, { recursive: true, force: true });
+  }
+}
+
 async function runDoctor(args = {}) {
   const checks = [
     { name: "pluginRoot", status: "pass", message: pluginRoot },
@@ -183,7 +284,12 @@ async function runDoctor(args = {}) {
   } catch (error) {
     checks.push({ name: "cocosMcpEndpoint", status: "warn", message: `${error.message} Open a Cocos project and ensure the extension is enabled.` });
   }
-  return { ok: checks.every((check) => check.status !== "fail"), checks, editors, installed, source, git: gitSummary(source && source.sourcePath) };
+  let updates = null;
+  if (args.checkUpdates !== false) {
+    updates = await runUpdateCheck(args);
+    checks.push({ name: "updates", status: updates.ok ? "pass" : "warn", message: updates.components });
+  }
+  return { ok: checks.every((check) => check.status !== "fail"), checks, editors, installed, source, git: gitSummary(source && source.sourcePath), updates };
 }
 
 async function validate(args = {}) {
@@ -234,10 +340,25 @@ async function validateAfterChanges(args = {}) {
 
 async function callTool(name, args = {}) {
   if (name === "codex_cocos_doctor") return toolResult(await runDoctor(args));
+  if (name === "codex_cocos_check_updates") return toolResult(await runUpdateCheck(args));
   if (name === "codex_cocos_install_extension") {
     if (args.allowWrite !== true) return toolResult("Installation changes the Cocos extension path and requires allowWrite:true.", true);
     if (!args.projectRoot) return toolResult("Project-level installation requires projectRoot.", true);
     return toolResult(installExtension({ sourcePath: args.sourcePath, projectRoot: args.projectRoot, mode: args.mode, installDependencies: args.installDependencies === true }));
+  }
+  if (name === "codex_cocos_update_extension") {
+    if (args.allowWrite !== true) return toolResult("Updating the project extension requires allowWrite:true.", true);
+    if (!args.projectRoot) return toolResult("Extension update requires projectRoot.", true);
+    return toolResult(await updateExtensionFromLatestRelease(args));
+  }
+  if (name === "codex_cocos_rollback_extension") {
+    if (args.allowWrite !== true) return toolResult("Rolling back the project extension requires allowWrite:true.", true);
+    if (!args.projectRoot) return toolResult("Extension rollback requires projectRoot.", true);
+    return toolResult({
+      ...rollbackExtension({ projectRoot: args.projectRoot, backupPath: args.backupPath }),
+      reloadRequired: true,
+      instruction: "Reload the cocos-mcp-server extension or restart Cocos Creator, then run codex_cocos_validate.",
+    });
   }
   if (name === "codex_cocos_tools") return toolResult(await listTools(connectionOptions(args)));
   if (name === "codex_cocos_call") {
@@ -294,4 +415,4 @@ function startStdioServer() {
 
 if (require.main === module) startStdioServer();
 
-module.exports = { callTool, isConfidentlyReadOnly, runDoctor, startStdioServer, tools, unwrapCocosToolResult, validate, validateAfterChanges };
+module.exports = { callTool, detectedExtensionVersion, isConfidentlyReadOnly, runDoctor, runUpdateCheck, startStdioServer, tools, unwrapCocosToolResult, updateExtensionFromLatestRelease, validate, validateAfterChanges };

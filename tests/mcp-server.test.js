@@ -19,6 +19,9 @@ test("stdio MCP server initializes and lists tools", async (t) => {
   while (responses.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(responses[0].result.serverInfo.name, "codex-cocos");
   assert.ok(responses[1].result.tools.some((tool) => tool.name === "codex_cocos_call"));
+  assert.ok(responses[1].result.tools.some((tool) => tool.name === "codex_cocos_check_updates"));
+  assert.ok(responses[1].result.tools.some((tool) => tool.name === "codex_cocos_update_extension"));
+  assert.ok(responses[1].result.tools.some((tool) => tool.name === "codex_cocos_rollback_extension"));
   assert.ok(responses[1].result.tools.some((tool) => tool.name === "codex_cocos_validate_after_changes"));
 });
 
