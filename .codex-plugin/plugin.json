@@ -1,6 +1,6 @@
 {
   "name": "codex-cocos",
-  "version": "0.2.0+codex.20260824024703",
+  "version": "0.2.1+codex.20260824025145",
   "description": "Codex-side Cocos Creator automation through a guarded local MCP adapter.",
   "author": {
     "name": "2729930431-afk",

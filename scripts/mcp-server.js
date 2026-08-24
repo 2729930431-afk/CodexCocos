@@ -217,13 +217,18 @@ function detectedExtensionVersion(args = {}) {
   return source && source.packageVersion || null;
 }
 
+function publicUpdateResult(result) {
+  const { releases, ...publicResult } = result;
+  return publicResult;
+}
+
 async function runUpdateCheck(args = {}) {
-  return checkForUpdatesCached({
+  return publicUpdateResult(await checkForUpdatesCached({
     pluginVersion: pluginVersion(),
     extensionVersion: detectedExtensionVersion(args),
     force: args.force === true || args.forceUpdateCheck === true,
     timeoutSeconds: Number(args.updateTimeoutSeconds || 10),
-  });
+  }));
 }
 
 async function updateExtensionFromLatestRelease(args = {}) {
@@ -415,4 +420,4 @@ function startStdioServer() {
 
 if (require.main === module) startStdioServer();
 
-module.exports = { callTool, detectedExtensionVersion, isConfidentlyReadOnly, runDoctor, runUpdateCheck, startStdioServer, tools, unwrapCocosToolResult, updateExtensionFromLatestRelease, validate, validateAfterChanges };
+module.exports = { callTool, detectedExtensionVersion, isConfidentlyReadOnly, publicUpdateResult, runDoctor, runUpdateCheck, startStdioServer, tools, unwrapCocosToolResult, updateExtensionFromLatestRelease, validate, validateAfterChanges };

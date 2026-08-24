@@ -1,6 +1,6 @@
 {
   "name": "codex-cocos",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Codex-side Cocos Creator MCP adapter.",
   "license": "MIT",

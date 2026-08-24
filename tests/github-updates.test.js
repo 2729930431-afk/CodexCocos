@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { checkForUpdates, compareVersions, verifiedReleaseAsset } = require("../scripts/lib/github-updates");
+const { publicUpdateResult } = require("../scripts/mcp-server");
 
 test("compares stable, prerelease, and cachebuster versions", () => {
   assert.equal(compareVersions("0.2.0", "0.1.9"), 1);
@@ -40,4 +41,10 @@ test("verifies a release asset checksum before accepting it", async (t) => {
   }, "asset.tgz", destination, { requestBuffer: async () => body });
   assert.equal(result.sha256, digest);
   assert.deepEqual(fs.readFileSync(destination), body);
+});
+
+test("public update results do not expose raw GitHub release payloads", async () => {
+  const result = publicUpdateResult({ ok: true, checkedAt: "now", components: [], releases: { plugin: { large: true } } });
+  assert.equal(Object.hasOwn(result, "releases"), false);
+  assert.equal(result.ok, true);
 });
