@@ -9,8 +9,8 @@ function readSkill(name) {
   return fs.readFileSync(path.join(pluginRoot, 'skills', name, 'SKILL.md'), 'utf8');
 }
 
-test('packages the core, UI, scene, and prefab skills', () => {
-  for (const name of ['codex-cocos', 'cocos-ui', 'cocos-scene', 'cocos-prefab']) {
+test('packages the core, editor-control, UI, scene, and prefab skills', () => {
+  for (const name of ['codex-cocos', 'cocos-editor-control', 'cocos-ui', 'cocos-scene', 'cocos-prefab']) {
     const skill = readSkill(name);
     assert.match(skill, new RegExp(`^---\\r?\\nname: ${name}\\r?\\n`, 'u'));
     assert.match(skill, /\r?\ndescription: .+\r?\n---/u);

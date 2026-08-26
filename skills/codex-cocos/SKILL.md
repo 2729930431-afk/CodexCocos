@@ -32,6 +32,36 @@ Clearly read-only actions such as `get_*`, `list`, `find`, `query`, `read`, `sea
 
 Prefer the editor MCP over direct edits to scene, prefab, and serialized asset files, especially when they are open in Cocos Creator.
 
+## Editor lifecycle
+
+Use `codex_cocos_editor_lifecycle` when Creator needs to be inspected, started, stopped, or restarted. The adapter resolves the physical project identity, including Windows SUBST drives and directory links, so separate spellings of the same project are treated as one target.
+
+Lifecycle mutation requires CocosMCP 1.7.0 or newer. The live health response must bind the physical project, Creator PID and creation time, extension instance ID, and TCP listener; older or incomplete endpoints fail closed.
+
+- Run `action:"inspect"` before starting Creator when an earlier automation may have left an instance running.
+- `action:"start"` reuses one verified existing instance and rejects duplicates instead of launching another copy.
+- For `stop` or `restart`, leave `force` false. The tool verifies that the endpoint belongs to the target and that the current scene is clean. Pass `saveBeforeStop:true` only when saving is intended.
+- Use `force:true` only after the exact returned target PIDs and the risk of unverified or unsaved state have been confirmed. Copy every `pid` + `startedAt` pair from a fresh inspect result into `expectedInstances`; an instance-set change aborts the force action. Force never broadens the target beyond processes whose command line resolves to the same physical project.
+- Provide `retentionReason` when an automation-started editor should intentionally remain open. Ownership state is stored outside the project.
+- If inspect reports a stale lifecycle lock, use `action:"clear_stale_lock"` with `allowWrite:true` only after confirming its owner PID is not alive. Lock reclamation is explicit to avoid a cross-adapter race.
+
+## File mutation policy
+
+When modifying an existing file or asset, edit it in place unless the user explicitly requests a backup, duplicate, version copy, or alternate deliverable. Do not create precautionary `.bak`, `_backup`, `_copy`, timestamped, or incremented-version files. Do not choose an update workflow that automatically retains backups without explicit user authorization. Keep necessary transient data outside project assets and remove task-owned temporary artifacts after validation. If an in-place edit cannot be performed safely, stop and explain why.
+
+## Direct scene view
+
+Use `codex_cocos_scene_view` when visual inspection or viewport navigation is needed. It captures the live Cocos Creator Scene editor through Electron and returns native MCP image content, so do not use computer-control screenshots for this workflow.
+
+- Use `action:"capture"` for a read-only Scene-panel screenshot.
+- Use `action:"focus"` with node UUIDs to frame known scene content.
+- Use `action:"walk"` with W/A/S/D/Q/E keys for relative fly-camera movement.
+- Use `action:"look"` with pixel deltas for right-mouse camera rotation.
+- Use `action:"sequence"` to execute an ordered path and return the final screenshot in one call.
+- Navigation changes only the editor viewport, but still requires `allowWrite:true`; it does not dirty or save the scene.
+- Prefer JPEG at `maxWidth:1600` for iterative inspection. Use PNG only when pixel-level UI or material comparison requires lossless capture.
+- If automatic Scene-panel detection falls back to the full window, call `action:"capture"` with an explicit `crop` rectangle and reuse that rectangle for the current editor layout.
+
 ## Domain skills
 
 Use the focused skill that owns the requested content while keeping this skill's connection, discovery, write-boundary, and validation rules:
@@ -39,6 +69,7 @@ Use the focused skill that owns the requested content while keeping this skill's
 - Use `cocos-ui` for Canvas UI, layout, controls, HUDs, menus, and UI visual authoring.
 - Use `cocos-scene` for scenes, non-UI node hierarchies, scene components, and scene lifecycle.
 - Use `cocos-prefab` for prefab creation, editing, instantiation, and prefab integrity checks.
+- Use `cocos-editor-control` for direct Scene editor screenshots, visual inspection, Gizmo/view configuration, node framing, and WASD/QE viewport navigation.
 
 When a task crosses boundaries, use each relevant skill. For example, a reusable UI prefab requires both `cocos-ui` and `cocos-prefab`.
 

@@ -1,6 +1,6 @@
 {
   "name": "codex-cocos",
-  "version": "0.2.1+codex.20260824025145",
+  "version": "0.3.0",
   "description": "Codex-side Cocos Creator automation through a guarded local MCP adapter.",
   "author": {
     "name": "2729930431-afk",
@@ -18,16 +18,20 @@
   "interface": {
     "displayName": "Codex Cocos",
     "shortDescription": "Control Cocos Creator safely through MCP.",
-    "longDescription": "Codex Cocos provides diagnostics, Cocos extension installation, live tool discovery, guarded dynamic tool calls, and post-change validation through the local Cocos Creator MCP extension.",
+    "longDescription": "Codex Cocos provides diagnostics, single-project Creator lifecycle management, direct Scene editor capture and viewport navigation, Cocos extension installation, live tool discovery, guarded dynamic tool calls, and post-change validation through the local Cocos Creator MCP extension.",
     "developerName": "2729930431-afk",
     "category": "Developer Tools",
     "capabilities": [
       "Cocos Creator diagnostics",
+      "Physical-project duplicate instance detection",
+      "Safe Cocos Creator start, stop, and restart",
       "Automatic GitHub release checks",
       "Verified extension updates and rollback",
       "Global or project extension installation",
       "Live MCP tool discovery",
       "Guarded dynamic tool calls",
+      "Direct Scene editor screenshots",
+      "Scene viewport focus and WASD navigation",
       "Serialized Cocos UI authoring",
       "Scene hierarchy authoring",
       "Prefab creation and validation",
@@ -35,8 +39,11 @@
     ],
     "defaultPrompt": [
       "Use $codex-cocos to diagnose my Cocos Creator MCP connection.",
+      "Use $codex-cocos to inspect and safely restart Cocos Creator for my project.",
       "Use $codex-cocos to check for CodexCocos and CocosMCP updates.",
       "Use $codex-cocos to list the live Cocos tools before changing my scene.",
+      "Use $codex-cocos to capture and navigate the live Cocos Scene viewport without computer control.",
+      "Use $cocos-editor-control to inspect the Scene editor and walk the viewport with WASD.",
       "Use $cocos-ui to create serialized UI in my Cocos Creator scene.",
       "Use $cocos-scene to edit my Cocos Creator scene hierarchy.",
       "Use $cocos-prefab to create and validate a Cocos Creator prefab.",

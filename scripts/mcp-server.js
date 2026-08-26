@@ -6,6 +6,7 @@ const readline = require("readline");
 const { execFileSync } = require("child_process");
 const { callTool: callCocosTool, getHealth, listTools } = require("./lib/cocos-http-client");
 const { findCocosEditors, findSource, inspectExtension, installExtension, replaceExtension, rollbackExtension } = require("./lib/cocos-install");
+const { endpointStatus, inspectEditorInstances, manageEditorLifecycle, pathIdentity, samePathIdentity, withProjectLock } = require("./lib/cocos-lifecycle");
 const { DEFAULT_ASSETS, checkForUpdatesCached, compareVersions, stageReleaseAsset } = require("./lib/github-updates");
 
 const pluginRoot = path.resolve(__dirname, "..");
@@ -24,6 +25,7 @@ const connectionProperties = {
   timeoutSeconds: { type: "number", description: "HTTP timeout. Default 5 seconds." },
   allowRemote: { type: "boolean", description: "Permit a non-loopback baseUrl. Default false." },
 };
+const { allowRemote: _allowRemoteLifecycle, ...lifecycleConnectionProperties } = connectionProperties;
 
 const tools = [
   {
@@ -38,6 +40,38 @@ const tools = [
         forceUpdateCheck: { type: "boolean", description: "Ignore the in-process six-hour update-check cache." },
         ...connectionProperties,
       },
+    },
+  },
+  {
+    name: "codex_cocos_editor_lifecycle",
+    description: "Inspect, start, safely stop, or restart Cocos Creator for one physical project. Requires CocosMCP 1.7.0+ lifecycle identity capabilities; resolves symlink/SUBST aliases, rejects duplicate instances, protects unsaved scenes, records ownership, waits for the exact process tree, and verifies TCP endpoint cleanup.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["inspect", "start", "stop", "restart", "clear_stale_lock"], description: "Lifecycle action. inspect is read-only; process changes and explicit stale-lock recovery require allowWrite:true." },
+        projectRoot: { type: "string", description: "Exact Cocos Creator project root. Physical file identity is used so drive aliases and links cannot bypass duplicate detection." },
+        creatorPath: { type: "string", description: "Optional CocosCreator executable for start/restart. By default the project creator.version is matched against the installed editor profile." },
+        saveBeforeStop: { type: "boolean", description: "Save a dirty current scene before stop/restart. Default false." },
+        force: { type: "boolean", description: "Permit exact-target process termination when endpoint or dirty state cannot be verified. Also required to resolve duplicate target instances. Default false." },
+        expectedInstances: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              pid: { type: "number" },
+              startedAt: { type: "string" },
+            },
+            required: ["pid", "startedAt"],
+          },
+          description: "Required with force:true. Copy the exact pid+startedAt pairs from a fresh inspect result; any instance-set change aborts the force action.",
+        },
+        waitSeconds: { type: "number", minimum: 3, maximum: 180, description: "Maximum wait for editor startup or shutdown. Start defaults to 60 seconds; stop defaults to 30." },
+        quitDelayMs: { type: "number", minimum: 100, maximum: 5000, description: "Delay before the live extension asks Creator to quit. Default 250ms." },
+        retentionReason: { type: "string", maxLength: 500, description: "Optional reason recorded in local session ownership state when an editor is started and intentionally left open." },
+        allowWrite: { type: "boolean", description: "Required for start, stop, and restart because they change editor process state." },
+        ...lifecycleConnectionProperties,
+      },
+      required: ["action", "projectRoot"],
     },
   },
   {
@@ -101,6 +135,67 @@ const tools = [
     },
   },
   {
+    name: "codex_cocos_reload_extension",
+    description: "Reload the live cocos-mcp-server extension and verify that a new server instance comes back.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectRoot: { type: "string", description: "Exact Cocos project root. The live endpoint must report the same physical project before and after reload." },
+        reloadDelayMs: { type: "number", description: "Delay before Creator reloads the extension. Default 250ms." },
+        maxWaitSeconds: { type: "number", description: "Maximum time to wait for the reloaded endpoint. Default 30 seconds." },
+        allowWrite: { type: "boolean", description: "Required because reloading changes live editor state." },
+        ...connectionProperties,
+      },
+      required: ["projectRoot", "allowWrite"],
+    },
+  },
+  {
+    name: "codex_cocos_scene_view",
+    description: "Capture and navigate the live Cocos Creator Scene editor directly, without desktop automation. Returns screenshots as native MCP image content and supports focus, relative look, WASD/QE walking, and multi-step move-and-capture paths.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["capture", "walk", "look", "focus", "sequence"], description: "Scene-view operation. capture is read-only; navigation actions change only the editor viewport, not scene assets." },
+        scope: { type: "string", enum: ["scene", "window"], description: "Capture the detected Scene panel or full Creator window. Default scene." },
+        format: { type: "string", enum: ["jpeg", "png"], description: "Screenshot encoding. Default jpeg." },
+        quality: { type: "number", minimum: 30, maximum: 100, description: "JPEG quality. Default 85." },
+        maxWidth: { type: "number", minimum: 320, maximum: 4096, description: "Maximum returned image width. Default 1600." },
+        crop: {
+          type: "object",
+          properties: {
+            x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" },
+          },
+          description: "Optional explicit capture rectangle in Creator content coordinates.",
+        },
+        keys: { type: "array", items: { type: "string", enum: ["w", "a", "s", "d", "q", "e"] }, description: "Movement keys for walk." },
+        durationMs: { type: "number", minimum: 16, maximum: 10000, description: "Movement duration. Default 350ms." },
+        lookDeltaX: { type: "number", minimum: -2000, maximum: 2000 },
+        lookDeltaY: { type: "number", minimum: -2000, maximum: 2000 },
+        nodeUuids: { type: "array", items: { type: "string" }, description: "Node UUIDs for focus." },
+        steps: {
+          type: "array",
+          maxItems: 50,
+          items: {
+            type: "object",
+            properties: {
+              keys: { type: "array", items: { type: "string", enum: ["w", "a", "s", "d", "q", "e"] } },
+              durationMs: { type: "number", minimum: 16, maximum: 10000 },
+              lookDeltaX: { type: "number", minimum: -2000, maximum: 2000 },
+              lookDeltaY: { type: "number", minimum: -2000, maximum: 2000 },
+              pauseMs: { type: "number", minimum: 0, maximum: 5000 },
+            },
+          },
+          description: "Ordered navigation path for sequence.",
+        },
+        captureAfter: { type: "boolean", description: "Return a screenshot after navigation. Default true." },
+        settleMs: { type: "number", minimum: 0, maximum: 5000, description: "Viewport redraw delay before capture. Default 250ms." },
+        allowWrite: { type: "boolean", description: "Required for navigation because it changes the editor viewport. Capture does not require it." },
+        ...connectionProperties,
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "codex_cocos_call",
     description: "Invoke one live Cocos Creator MCP tool through a guarded dynamic interface.",
     inputSchema: {
@@ -150,6 +245,39 @@ function toolResult(value, isError = false) {
   return { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }], isError };
 }
 
+function findImagePayload(value) {
+  const candidates = [
+    value && value.data && value.data.image,
+    value && value.data && value.data.capture && value.data.capture.image,
+    value && value.image,
+  ];
+  return candidates.find((candidate) => candidate && typeof candidate.base64 === "string" && candidate.base64.length > 0) || null;
+}
+
+function omitImageBase64(value) {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(omitImageBase64);
+  const result = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key === "base64" && typeof item === "string") {
+      result.base64 = `<omitted ${item.length} base64 characters>`;
+    } else {
+      result[key] = omitImageBase64(item);
+    }
+  }
+  return result;
+}
+
+function sceneViewToolResult(value) {
+  const isError = !value || value.success === false;
+  const image = findImagePayload(value);
+  const content = [{ type: "text", text: JSON.stringify(omitImageBase64(value), null, 2) }];
+  if (image) {
+    content.push({ type: "image", data: image.base64, mimeType: image.mimeType || "image/jpeg" });
+  }
+  return { content, isError };
+}
+
 function connectionOptions(args = {}) {
   return {
     baseUrl: args.baseUrl,
@@ -170,14 +298,20 @@ function readCallArguments(args) {
 
 function isConfidentlyReadOnly(tool, args = {}) {
   const value = String(args.action || "").toLowerCase();
-  const mutating = /^(add|apply|assign|attach|batch|build|clear|close|copy|create|cut|delete|detach|enter|execute|exit|export|import|instantiate|invoke|move|open|paste|refresh|remove|rename|reset|revert|run|save|set|start|stop|sync|update)/;
+  const mutating = /^(add|apply|assign|attach|batch|build|clear|close|copy|create|cut|delete|detach|enter|execute|exit|export|import|instantiate|invoke|move|open|paste|refresh|reload|remove|rename|reset|revert|run|save|set|start|stop|sync|update)/;
   const reading = /^(analyze|browse|check|detect|editor_info|find|get|info|inspect|list|performance|query|read|search|test|validate)/;
   if (value) {
     if (value === "validate_after_changes") return false;
     if (mutating.test(value)) return false;
+    if (["tree", "dependencies", "manifest", "available_types"].includes(value)) return true;
     return reading.test(value);
   }
   return /(query|browse|analyze|information|connectivity|hierarchy|system|logs)$/.test(String(tool || "").toLowerCase());
+}
+
+function isGuardedLifecycleBypass(tool, args = {}) {
+  if (!/(^|_)workspace_validation$/u.test(String(tool || ""))) return false;
+  return ["prepare_quit", "quit_editor", "reload_extension"].includes(String(args.action || "").toLowerCase());
 }
 
 function unwrapCocosToolResult(result) {
@@ -231,6 +365,11 @@ async function runUpdateCheck(args = {}) {
   }));
 }
 
+function creatorInspectionStatus(lifecycle) {
+  if (!lifecycle || lifecycle.duplicateInstances || lifecycle.unknownMainProcesses?.length > 0) return "fail";
+  return lifecycle.instanceCount === 1 ? "pass" : "warn";
+}
+
 async function updateExtensionFromLatestRelease(args = {}) {
   const installed = inspectExtension(args.projectRoot);
   if (!installed.exists) throw new Error("The project Cocos MCP extension is not installed. Use codex_cocos_install_extension first.");
@@ -278,6 +417,16 @@ async function runDoctor(args = {}) {
     checks.push({ name: "projectRoot", status: fs.existsSync(root) ? "pass" : "fail", message: root });
     installed = inspectExtension(args.projectRoot);
     checks.push({ name: "projectExtension", status: installed.exists ? "pass" : "fail", message: installed });
+    try {
+      const lifecycle = inspectEditorInstances(args.projectRoot);
+      checks.push({
+        name: "creatorInstances",
+        status: creatorInspectionStatus(lifecycle),
+        message: lifecycle,
+      });
+    } catch (error) {
+      checks.push({ name: "creatorInstances", status: "warn", message: error.message });
+    }
   } else {
     checks.push({ name: "projectRoot", status: "warn", message: "Provide projectRoot to inspect the required project-level extension." });
   }
@@ -285,7 +434,17 @@ async function runDoctor(args = {}) {
   checks.push({ name: "cocosMcpSource", status: source ? "pass" : "fail", message: source || "Source checkout not found." });
   try {
     const health = await getHealth({ ...connectionOptions(args), timeoutSeconds: args.timeoutSeconds || 2 });
-    checks.push({ name: "cocosMcpEndpoint", status: "pass", message: health });
+    let endpointStatus = "pass";
+    let endpointMessage = health;
+    if (args.projectRoot) {
+      let matchesProject = false;
+      try {
+        matchesProject = Boolean(health && health.projectRoot && samePathIdentity(pathIdentity(args.projectRoot), pathIdentity(health.projectRoot)));
+      } catch {}
+      endpointStatus = matchesProject ? "pass" : "fail";
+      endpointMessage = { ...health, matchesRequestedProject: matchesProject, requestedProjectRoot: path.resolve(args.projectRoot) };
+    }
+    checks.push({ name: "cocosMcpEndpoint", status: endpointStatus, message: endpointMessage });
   } catch (error) {
     checks.push({ name: "cocosMcpEndpoint", status: "warn", message: `${error.message} Open a Cocos project and ensure the extension is enabled.` });
   }
@@ -343,33 +502,184 @@ async function validateAfterChanges(args = {}) {
   return value;
 }
 
+function isVerifiedReloadTransition(before, after) {
+  const beforeProcessStartedAt = Number(before && before.processStartedAtMs);
+  const afterProcessStartedAt = Number(after && after.processStartedAtMs);
+  return Boolean(
+    before && after &&
+    Number(after.serverPid) === Number(before.serverPid) &&
+    Number.isFinite(beforeProcessStartedAt) &&
+    Number.isFinite(afterProcessStartedAt) &&
+    Math.abs(afterProcessStartedAt - beforeProcessStartedAt) <= 5000 &&
+    typeof before.instanceId === "string" && before.instanceId.length >= 16 &&
+    typeof after.instanceId === "string" && after.instanceId.length >= 16 &&
+    after.instanceId !== before.instanceId
+  );
+}
+
+async function reloadExtension(args = {}) {
+  return withProjectLock(args.projectRoot, async (requestedProject) => {
+    const options = { ...connectionOptions(args), timeoutSeconds: args.timeoutSeconds || 10, allowRemote: false };
+    const beforeInspection = inspectEditorInstances(args.projectRoot);
+    if (beforeInspection.instanceCount !== 1 || beforeInspection.unknownMainProcesses.length > 0) {
+      throw new Error("Extension reload requires exactly one attributable Creator instance for the physical project.");
+    }
+    const beforeEndpoint = await endpointStatus(requestedProject, beforeInspection, options);
+    if (!beforeEndpoint.reachable || beforeEndpoint.matchesTarget !== true) {
+      throw new Error("The live endpoint does not satisfy the project/PID/CreationDate/instance/listener identity contract required for extension reload.");
+    }
+    const before = beforeEndpoint.health;
+    if (Number(before.capabilities?.extensionReload) < 1) {
+      throw new Error("The live extension does not declare the extensionReload capability.");
+    }
+    const scheduled = await callStructuredCocosTool(options, "workspace_validation", {
+      action: "reload_extension",
+      reloadDelayMs: args.reloadDelayMs,
+    });
+    if (!scheduled || scheduled.success === false || scheduled.data?.accepted !== true || !scheduled.data?.operationToken) {
+      throw new Error(scheduled && scheduled.error || "Creator rejected the extension reload request.");
+    }
+    const timeoutMs = Math.min(120000, Math.max(3000, Number(args.maxWaitSeconds || 30) * 1000));
+    const deadline = Date.now() + timeoutMs;
+    let observedDisconnect = false;
+    let lastError = null;
+    let lastEndpoint = null;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      try {
+        const inspection = inspectEditorInstances(args.projectRoot);
+        if (inspection.instanceCount !== 1 || inspection.unknownMainProcesses.length > 0) {
+          lastError = new Error("Creator instance identity became ambiguous during extension reload.");
+          continue;
+        }
+        const afterEndpoint = await endpointStatus(requestedProject, inspection, { ...options, timeoutSeconds: 2 });
+        lastEndpoint = afterEndpoint;
+        if (!afterEndpoint.reachable) throw new Error(afterEndpoint.error || "The reloaded endpoint is not reachable.");
+        if (afterEndpoint.matchesTarget !== true) {
+          return {
+            success: false,
+            error: "An endpoint appeared on the configured port, but its physical-project/process/listener identity could not be verified.",
+            scheduled,
+            before,
+            afterEndpoint,
+          };
+        }
+        const after = afterEndpoint.health;
+        if (isVerifiedReloadTransition(before, after)) {
+          return {
+            success: true,
+            message: "Cocos MCP extension reloaded and a new, identity-verified server instance is healthy.",
+            scheduled,
+            observedDisconnect,
+            before,
+            after,
+            afterEndpoint,
+          };
+        }
+        lastError = new Error("The old extension server instance is still serving the endpoint.");
+      } catch (error) {
+        observedDisconnect = true;
+        lastError = error;
+      }
+    }
+    return {
+      success: false,
+      error: `The extension reload was accepted, but a verified new server instance did not appear within ${timeoutMs}ms.`,
+      scheduled,
+      before,
+      observedDisconnect,
+      lastEndpoint,
+      lastError: lastError && lastError.message,
+    };
+  });
+}
+
+async function runSceneView(args = {}) {
+  const action = String(args.action || "");
+  const options = { ...connectionOptions(args), timeoutSeconds: args.timeoutSeconds || 30 };
+  const common = {
+    format: args.format,
+    quality: args.quality,
+    maxWidth: args.maxWidth,
+  };
+  if (action === "capture") {
+    return callStructuredCocosTool(options, "sceneView_scene_view_capture", {
+      ...common,
+      scope: args.scope,
+      crop: args.crop,
+    });
+  }
+  if (!["walk", "look", "focus", "sequence"].includes(action)) {
+    throw new Error(`Unknown scene-view action '${action}'.`);
+  }
+  return callStructuredCocosTool(options, "sceneView_scene_view_navigation", {
+    ...common,
+    action,
+    keys: args.keys,
+    durationMs: args.durationMs,
+    lookDeltaX: args.lookDeltaX,
+    lookDeltaY: args.lookDeltaY,
+    nodeUuids: args.nodeUuids,
+    steps: args.steps,
+    captureAfter: args.captureAfter,
+    settleMs: args.settleMs,
+  });
+}
+
 async function callTool(name, args = {}) {
   if (name === "codex_cocos_doctor") return toolResult(await runDoctor(args));
+  if (name === "codex_cocos_editor_lifecycle") {
+    const action = String(args.action || "");
+    if (action !== "inspect" && args.allowWrite !== true) {
+      return toolResult(`Cocos Creator lifecycle action '${action}' requires allowWrite:true.`, true);
+    }
+    const result = await manageEditorLifecycle(args);
+    return toolResult(result, !result || result.success === false);
+  }
   if (name === "codex_cocos_check_updates") return toolResult(await runUpdateCheck(args));
   if (name === "codex_cocos_install_extension") {
     if (args.allowWrite !== true) return toolResult("Installation changes the Cocos extension path and requires allowWrite:true.", true);
     if (!args.projectRoot) return toolResult("Project-level installation requires projectRoot.", true);
-    return toolResult(installExtension({ sourcePath: args.sourcePath, projectRoot: args.projectRoot, mode: args.mode, installDependencies: args.installDependencies === true }));
+    return toolResult(await withProjectLock(args.projectRoot, async () =>
+      installExtension({ sourcePath: args.sourcePath, projectRoot: args.projectRoot, mode: args.mode, installDependencies: args.installDependencies === true })));
   }
   if (name === "codex_cocos_update_extension") {
     if (args.allowWrite !== true) return toolResult("Updating the project extension requires allowWrite:true.", true);
     if (!args.projectRoot) return toolResult("Extension update requires projectRoot.", true);
-    return toolResult(await updateExtensionFromLatestRelease(args));
+    return toolResult(await withProjectLock(args.projectRoot, async () => updateExtensionFromLatestRelease(args)));
   }
   if (name === "codex_cocos_rollback_extension") {
     if (args.allowWrite !== true) return toolResult("Rolling back the project extension requires allowWrite:true.", true);
     if (!args.projectRoot) return toolResult("Extension rollback requires projectRoot.", true);
-    return toolResult({
-      ...rollbackExtension({ projectRoot: args.projectRoot, backupPath: args.backupPath }),
-      reloadRequired: true,
-      instruction: "Reload the cocos-mcp-server extension or restart Cocos Creator, then run codex_cocos_validate.",
-    });
+    return toolResult(await withProjectLock(args.projectRoot, async () => ({
+        ...rollbackExtension({ projectRoot: args.projectRoot, backupPath: args.backupPath }),
+        reloadRequired: true,
+        instruction: "Reload the cocos-mcp-server extension or restart Cocos Creator, then run codex_cocos_validate.",
+      })));
+  }
+  if (name === "codex_cocos_reload_extension") {
+    if (args.allowWrite !== true) return toolResult("Reloading the Cocos extension requires allowWrite:true.", true);
+    const result = await reloadExtension(args);
+    return toolResult(result, result.success === false);
+  }
+  if (name === "codex_cocos_scene_view") {
+    const action = String(args.action || "");
+    if (action !== "capture" && args.allowWrite !== true) {
+      return toolResult(`Scene-view action '${action}' changes the editor viewport and requires allowWrite:true.`, true);
+    }
+    return sceneViewToolResult(await runSceneView(args));
   }
   if (name === "codex_cocos_tools") return toolResult(await listTools(connectionOptions(args)));
   if (name === "codex_cocos_call") {
     const tool = String(args.tool || "");
     if (!tool) return toolResult("codex_cocos_call requires tool.", true);
     const callArgs = readCallArguments(args);
+    if (isGuardedLifecycleBypass(tool, callArgs)) {
+      return toolResult(
+        `Direct workspace lifecycle action '${callArgs.action}' is blocked because it would bypass physical-project locking and endpoint identity checks. Use codex_cocos_editor_lifecycle or codex_cocos_reload_extension.`,
+        true,
+      );
+    }
     if (!isConfidentlyReadOnly(tool, callArgs) && args.allowWrite !== true) {
       return toolResult(`Cocos tool '${tool}' is mutating or not confidently read-only. Retry with allowWrite:true when this write is intended.`, true);
     }
@@ -420,4 +730,4 @@ function startStdioServer() {
 
 if (require.main === module) startStdioServer();
 
-module.exports = { callTool, detectedExtensionVersion, isConfidentlyReadOnly, publicUpdateResult, runDoctor, runUpdateCheck, startStdioServer, tools, unwrapCocosToolResult, updateExtensionFromLatestRelease, validate, validateAfterChanges };
+module.exports = { callTool, creatorInspectionStatus, detectedExtensionVersion, findImagePayload, isConfidentlyReadOnly, isGuardedLifecycleBypass, isVerifiedReloadTransition, omitImageBase64, publicUpdateResult, reloadExtension, runDoctor, runSceneView, runUpdateCheck, sceneViewToolResult, startStdioServer, tools, unwrapCocosToolResult, updateExtensionFromLatestRelease, validate, validateAfterChanges };

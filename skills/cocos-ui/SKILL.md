@@ -5,6 +5,8 @@ description: Create or edit Cocos Creator Canvas UI, layouts, controls, menus, H
 
 # Cocos UI
 
+When changing an existing UI scene, prefab, material, texture, or script, modify it in place. Unless the user explicitly requests one, do not create backup assets, duplicate safety copies, timestamped files, or incremented-version alternatives. Keep transient validation artifacts outside project assets and remove them afterward.
+
 Use the core `codex-cocos` skill for connection diagnostics, live tool discovery, write authorization, and final validation.
 
 ## Authoring policy

@@ -5,6 +5,8 @@ description: Create, edit, instantiate, or validate Cocos Creator prefabs and th
 
 # Cocos Prefab
 
+When changing an existing prefab or related asset, modify it in place. Unless the user explicitly requests one, do not create backup prefabs, duplicate safety copies, timestamped files, or incremented-version alternatives. Keep transient validation artifacts outside project assets and remove them afterward.
+
 Use the core `codex-cocos` skill for connection diagnostics, live tool discovery, write authorization, and final validation. Use `cocos-ui` as well when the prefab contains authored UI.
 
 ## Workflow

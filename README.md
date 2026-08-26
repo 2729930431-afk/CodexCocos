@@ -10,13 +10,15 @@ Codex -> codex-cocos stdio adapter -> http://127.0.0.1:3000/mcp -> Cocos Creator
 ```
 
 The adapter remains available when Cocos is closed, so it can diagnose the
-installation and explain how to restore the connection. Live Cocos operations
+installation, detect duplicate instances of the same physical project, and
+start or recover the editor. Live Cocos operations
 are discovered from the running editor and invoked through a guarded dynamic
 tool.
 
 ## Main tools
 
 - `codex_cocos_doctor`: inspect Creator, the extension, source checkout, and endpoint.
+- `codex_cocos_editor_lifecycle`: inspect, start, safely stop, or restart one physical project; resolves drive aliases and protects dirty scenes.
 - `codex_cocos_check_updates`: check GitHub Releases for newer CodexCocos and CocosMCP packages.
 - `codex_cocos_install_extension`: install the Cocos extension into one project.
 - `codex_cocos_update_extension`: download a SHA-256-verified CocosMCP release, back up the current copied extension, and replace it.
@@ -29,6 +31,7 @@ tool.
 ## Skills
 
 - `codex-cocos`: connection diagnostics, live tool discovery, guarded calls, and shared validation.
+- `cocos-editor-control`: direct Scene-panel capture, focus, look, and WASD/QE viewport navigation.
 - `cocos-ui`: serialized UI authoring; fixed UI stays editor-visible unless dynamic UI is explicitly requested or inherently required.
 - `cocos-scene`: scene lifecycle, non-UI hierarchy authoring, components, saving, and dirty-state checks.
 - `cocos-prefab`: prefab creation, editing, instantiation, and custom component validation.
@@ -38,6 +41,28 @@ tool.
 `codex_cocos_doctor` performs an update check automatically and caches the result for six hours in the running adapter. Explicit checks can bypass that cache. Extension updates use versioned GitHub Release assets and require a SHA-256 digest before extraction. Existing copied extensions are retained under `<project>/.codex-cocos/backups/` for explicit rollback.
 
 Updating the running Codex plugin itself is intentionally check-only: reinstall the newer plugin package and start a new Codex task. Updating the Cocos extension requires an extension reload or Creator restart before the new code is active.
+
+Extension install, update, rollback, reload, and Creator process lifecycle changes share one cross-process lock per physical project. Reload succeeds only when the endpoint is still bound to the same Creator PID and process creation time but reports a new server `instanceId`; a disconnect or build timestamp change alone is not accepted as proof.
+
+## Editor lifecycle safety
+
+`codex_cocos_editor_lifecycle` compares the real project directory and its file
+identity, so a SUBST drive, junction, or symlink cannot disguise a duplicate
+instance. It requires the identity and `prepare_quit` contract in CocosMCP
+1.7.0 or newer; older endpoints fail closed. `inspect` is read-only. `stop` and
+`restart` require `allowWrite:true`, refuse an unverified endpoint or dirty
+scene by default, and wait for the exact PID/CreationDate process tree and TCP
+listener to exit. Use `saveBeforeStop:true` to preserve scene changes.
+`force:true` is reserved for an intentionally confirmed stuck or duplicate
+instance, and requires copying the exact `pid` + `startedAt` pairs from a fresh
+inspect result into `expectedInstances`.
+
+Starts write a small ownership record under the user's Codex state directory,
+outside the Cocos project. An optional `retentionReason` documents why an
+automation-owned editor is intentionally left running. A crashed adapter never
+silently reclaims its lock during another operation; inspect it first, then use
+`clear_stale_lock` with `allowWrite:true` only when the reported owner PID is no
+longer alive.
 
 ## Local development
 

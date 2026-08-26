@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cocos Editor Control"
+  short_description: "Capture and navigate the live Cocos Scene editor"
+  default_prompt: "Use $cocos-editor-control to capture and navigate my live Cocos Scene viewport."
