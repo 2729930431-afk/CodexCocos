@@ -1,0 +1,29 @@
+{
+  "name": "claude-code-cocos",
+  "version": "0.3.0",
+  "description": "ClaudeCode Cocos integration backed by the guarded CodexCocos MCP adapter.",
+  "author": {
+    "name": "2729930431-afk",
+    "url": "https://github.com/2729930431-afk"
+  },
+  "repository": "https://github.com/2729930431-afk/CodexCocos",
+  "license": "MIT",
+  "keywords": [
+    "cocos-creator",
+    "mcp",
+    "automation",
+    "claude-code",
+    "codex"
+  ],
+  "skills": [
+    "./platforms/claude/skills/"
+  ],
+  "mcpServers": {
+    "codex-cocos": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-server.js"
+      ]
+    }
+  }
+}

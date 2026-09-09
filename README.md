@@ -1,12 +1,14 @@
-# CodexCocos
+# CodexCocos / ClaudeCode Cocos
 
-CodexCocos connects Codex to Cocos Creator 3.8.6+ through a small, always
-available Codex-side MCP adapter and the Cocos-side MCP extension.
+CodexCocos connects Codex and Claude Code to Cocos Creator 3.8.6+ through a
+small, always-available MCP adapter and the Cocos-side MCP extension. Codex keeps
+the **Codex Cocos** identity; Claude Code loads the same core as
+**ClaudeCode Cocos**.
 
 ## Architecture
 
 ```text
-Codex -> codex-cocos stdio adapter -> http://127.0.0.1:3000/mcp -> Cocos Creator
+Codex or Claude Code -> codex-cocos stdio adapter -> http://127.0.0.1:3000/mcp -> Cocos Creator
 ```
 
 The adapter remains available when Cocos is closed, so it can diagnose the
@@ -35,6 +37,21 @@ tool.
 - `cocos-ui`: serialized UI authoring; fixed UI stays editor-visible unless dynamic UI is explicitly requested or inherently required.
 - `cocos-scene`: scene lifecycle, non-UI hierarchy authoring, components, saving, and dirty-state checks.
 - `cocos-prefab`: prefab creation, editing, instantiation, and custom component validation.
+
+Claude Code exposes `claude-code-cocos` as its core skill and keeps the four focused skill names.
+The backend `codex_cocos_*` MCP names remain stable so both clients share one tested implementation.
+
+## Claude Code
+
+The repository includes `.claude-plugin/plugin.json` and Claude-specific skill entry points under
+`platforms/claude/skills`. During development, load it with:
+
+```powershell
+claude --plugin-dir C:\Users\XT194\plugins\codex-cocos
+```
+
+For a persistent local install, link or copy the repository to
+`%USERPROFILE%\.claude\skills\claude-code-cocos`, then start a new Claude Code session.
 
 ## Updates and releases
 
